@@ -24,14 +24,14 @@ startDetection();trial=draw('trial');
 check(trial.includes('归纳整理')&&trial.includes('防护预案')&&trial.includes('资源储备')&&trial.includes('准备 · 500 念头 + 500 魔力')&&trial.includes('还差 1 念头 + 1 魔力'),'joint shortage and exact prices shown');
 s.society.knowledge=1;check(draw('trial').includes('观测 · 1 知识'),'paid observation uses knowledge');
 s.thoughts=2000;s.raceResources.mana=2000;chooseTrialDirection('protect');draftTrialPlan();prepareCrisis('protect');implementTrialPlan(0,1);
-trial=draw('trial');check(trial.includes('已投入 600 念头 + 600 魔力')&&trial.includes('已落实 · 12 魔力')&&trial.includes('仅用于保全结算'),'display actual charged amounts and explain retention');
+trial=draw('trial');check(!trial.includes('已投入 600 念头 + 600 魔力')&&trial.includes('已落实 · 12 魔力')&&trial.includes('仅用于保全结算'),'hide completed preparation and retain plan progress');
 for(const sp of ['human','animal','plant']){
  s=fresh();s.mode='world';s.species=sp;s.worldview='magic';s.thoughts=1000;s.raceResources.mana=200;
  const route=firstCarrierRoutes[sp];trial=draw('trial');
  check(trial.includes(route.name)&&trial.includes('1700 念头 + 302 魔力')&&trial.includes('还差 700 念头 + 102 魔力')&&trial.includes('查看发展探索'),'pre-countdown checklist names route, entry and exact shortfalls');
  check(draw('explore').includes(route.name)&&draw('explore').includes('准备 · '+route.cost.carrier+' 魔力'),'carrier preparation has a real purchase card');
  s.raceResources.mana=302;learnFirstCarrierRoute();s.totalNodes=1;renderGoalHud();
- check(draw('trial').includes('已具备 · '+route.name)&&draw('trial').includes('200 念头 + '+(302-route.cost.carrier)+' 魔力'),'pre-countdown shows only remaining costs');
+ check(!draw('explore').includes('准备 · '+route.cost.carrier+' 魔力'),'completed carrier preparation hidden');check(draw('trial').includes('已具备 · '+route.name)&&draw('trial').includes('200 念头 + '+(302-route.cost.carrier)+' 魔力'),'pre-countdown shows only remaining costs');
  startDetection();chooseTrialDirection('protect');draftTrialPlan();trial=draw('trial');
  check(trial.includes('使用应变工具 · 免费')===(sp==='human')&&trial.includes('循迹辨险：你已辨出')===(sp==='animal'),'only the right carrier sees its action or direction hint');
  implementTrialPlan(0,1);implementTrialPlan(0,2);renderGoalHud();
@@ -51,10 +51,48 @@ s.thoughts=2000;s.mind=5;unlockMindEvolution('knowledge');text=resources();check
 for(const sp of ['human','animal','plant'])for(const w of ['magic','cultivation','technology']){
  s=fresh();s.mode='world';s.species=sp;s.worldview=w;s.raceResources={[worlds[w].currency]:0};text=draw('species');check(text.includes('基础提升')&&text.includes('进阶拓展'),'carrier categories');check(text.includes('Lv.0 / 10')&&text.includes('总值 0 → 1')&&text.includes('升级 · '),'carrier metadata');const defs=raceEvolutionDefs[sp];check(text.includes(defs[0].name)&&!text.includes('<strong>'+defs[1].name+'</strong>'),'only available carrier abilities');
  text=resources();check(text.includes('data-res="'+worlds[w].currency+'"'),'base carrier currency visible');for(const [id] of worlds[w].resources.slice(1))check(!text.includes('data-res="'+id+'"'),'locked carrier currency hidden: '+id);
- s.raceEvolutions[defs[0].id]=true;check(draw('species').includes(defs[1].name),'next ability revealed');
+ s.raceEvolutions[defs[0].id]=true;text=draw('species');check(text.includes(defs[1].name)&&!text.includes('<strong>'+defs[0].name+'</strong>'),'hide completed ability and reveal next');s.raceEvolutions[defs[1].id]=true;text=draw('species');check(!text.includes('<strong>'+defs[1].name+'</strong>'),'hide completed later ability');
 }
+s=fresh();s.mode='world';s.species='human';s.worldview='magic';const stat=speciesUpgradeDefs().find(x=>x.kind==='stat');s.upgradeCaps[stat.id]=10;s.raceUpgrades[stat.id]=10;text=draw('species');check(text.includes('<strong>'+stat.name+'</strong>'),'temporary cap remains visible for expansion');s.upgradeCaps[stat.id]=1000;s.raceUpgrades[stat.id]=1000;text=draw('species');check(!text.includes('<strong>'+stat.name+'</strong>'),'permanently maxed upgrade hidden');
 s=fresh();s.mode='summary';s.echo=0;text=draw('legacy');check(text.includes('永久念头容量加成 0 → 5000')&&text.includes('升级 · 1 回响')&&text.includes('Lv.0 / 持续扩展'),'legacy metadata');check(!text.includes('<strong>思维迅捷</strong>'),'locked legacy hidden');
-print('upgrade costs, levels, comparisons, categories, sequential unlocks, resources and nine carrier combinations OK');return;
+
+// Completed records should work without a previously rendered upgrade card.
+function archive(title){return completedCycleUpgrades().find(group=>group.title===title).entries}
+s=fresh();panelEncyclopedia.clear();
+check(completedCycleUpgrades().every(group=>group.entries.length===0),'new save has no completed records');
+s.mode='world';s.species='human';s.worldview='magic';s.runThoughts=1000;
+s.rateLv=10;s.mindEvolutions.sprout=true;
+check(!archive('思维').some(entry=>entry.id==='frequency')&&archive('思维').some(entry=>entry.id==='v16-sprout'),'temporary cap excluded and stage unlock archived');
+check(draw('thought').includes('思维·升级上限强化 · 思绪流动'),'temporary cap expansion still available');
+s.rateLv=1000;s.upgradeCaps.frequency=1000;s.storage.mind=20;s.capacityLevels.node=20;
+text=draw('thought');
+check(!text.includes('思绪流动')&&!text.includes('思念拓展')&&!text.includes('思绪凝聚'),'finished mind upgrades no longer listed for purchase');
+check(archive('思维').filter(entry=>entry.status.startsWith('已满级')).length===3,'mind production and capacity recorded at final cap');
+s.raceEvolutions.horizon=true;s.raceEvolutions['magic-attune']=true;
+s.raceUpgrades[stat.id]=1000;s.upgradeCaps[stat.id]=1000;s.traitChoices[stat.id+':10']='value';
+s.lifeSprout=true;s.raceStageChoices[1]='growth';s.worldviewBranch='chaos';
+s.trialPlan.started=true;s.crisisPrep.push('protect');s.crisisPrepPaid={protect:{thought:500,carrier:500}};
+s.archiveLv=10;s.stageUnlocks.branch=true;s.civilization=1;
+check(archive('载体').map(entry=>entry.id).includes('v16-trait-'+stat.id+'-10')&&archive('载体').some(entry=>entry.id===stat.id&&entry.status.startsWith('已满级')),'carrier trait and maxed stat archived together');
+check(archive('发展探索').some(entry=>entry.id==='world-ability-magic-attune')&&archive('发展探索').some(entry=>entry.id==='race-stage-growth-1'&&entry.summary.includes('3%')),'world ability and chosen stage archived');
+check(archive('灾变应对').some(entry=>entry.id==='v16-prep-protect'&&entry.details.some(line=>line.includes('500 念头 + 500 魔力'))),'paid trial preparation archived');
+check(archive('文明与异界').some(entry=>entry.id==='establish-civilization'),'civilization stage archived');
+check(archive('轮回遗产').some(entry=>entry.id==='archive'&&entry.status==='已满级 · Lv.10')&&archive('轮回遗产').some(entry=>entry.id==='branch'),'permanent stage and capped legacy archived outside settlement');
+
+for(const id of ['mindCompleted','lifeCompleted','civilCompleted','legacyCompleted','encyclopediaEntries','encyclopediaArticle'])
+  $(id).replaceChildren=function(){this.children=[]};
+document.body={style:{}};
+nodes.encyclopediaSearch={value:'',focus(){}};
+nodes.cycleDialog={open:true,close(){this.open=false;nodes.cycleDataContent.scrollTop=0},showModal(){this.open=true}};
+nodes.cycleDataContent={scrollTop:55};
+renderCompletedCycleUpgrades();
+const archivedButton=nodes.mindCompleted.children[0].children[1].children[0].children[0];
+archivedButton.focus=()=>{document.activeElement=archivedButton};
+archivedButton.onclick();
+check(!nodes.cycleDialog.open&&!nodes.encyclopedia.hidden&&content(nodes.encyclopediaArticle).includes('首次升级缩短 10%'),'archived name opens its encyclopedia article');
+closeEncyclopedia();
+check(nodes.cycleDialog.open&&nodes.encyclopedia.hidden&&nodes.cycleDataContent.scrollTop===55&&document.activeElement===archivedButton,'encyclopedia returns to archive position');
+print('upgrade visibility, nine carrier combinations and completed records with encyclopedia links OK');return;
 '''
 source = source.replace("// UI_EVENTS_BEGIN", test + "// UI_EVENTS_BEGIN", 1)
 with tempfile.TemporaryDirectory() as tmp:

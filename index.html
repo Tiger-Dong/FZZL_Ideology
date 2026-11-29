@@ -1857,12 +1857,31 @@ button {
 }
 .cycle { background:transparent; color:inherit; font:inherit; cursor:pointer; }
 #cycleDialog { width:min(720px,calc(100% - 24px)); height:auto; max-height:calc(100dvh - 24px); overflow:auto; color:var(--text); }
+#closeCycleDialog { display:grid; place-items:center; padding:0; }
 #cycleDialog:not([open]) { display:none; }
 #cycleDialog::backdrop { background:#000b; backdrop-filter:blur(4px); }
 :root[data-appearance="light"] #cycleDialog::backdrop { background:#243a3470; }
 .cycle-data-tabs { margin:14px 0; }
 .cycle-data-content { overflow:auto; min-height:0; }
 .cycle-data-content .group-body { padding:0 4px; }
+.cycle-completed { display:grid; gap:6px; margin-top:12px; }
+.cycle-completed h3 { margin:0; font-size:12px; color:var(--ink-secondary, #b9cec7); }
+.cycle-completed .completed-card { font-size:12px; }
+.cycle-completed .completed-card p { margin:4px 0 0; }
+.cycle-completed-header { display:flex; justify-content:space-between; align-items:baseline; gap:8px; }
+.cycle-completed-header button {
+  padding:0;
+  border:0;
+  background:none;
+  color:var(--ink-accent, #a8d9cf);
+  font:inherit;
+  font-weight:600;
+  text-decoration:underline;
+  text-underline-offset:2px;
+  text-align:left;
+  cursor:pointer
+}
+.cycle-completed-header span { flex:none; }
 @media(max-width:760px) {
   .world-data-tabs button,.cycle-data-tabs button { min-height:44px; }
 }
@@ -2030,9 +2049,21 @@ button {
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <dialog class="encyclopedia-dialog" id="cycleDialog" aria-labelledby="cycleDialogTitle">
-  <header><h2 id="cycleDialogTitle">轮回信息</h2><button type="button" class="encyclopedia-close" id="closeCycleDialog" aria-label="关闭轮回信息">×</button></header>
+  <header>
+    <h2 id="cycleDialogTitle">轮回信息</h2>
+    <button type="button" class="encyclopedia-close" id="closeCycleDialog" aria-label="关闭轮回信息">
+      <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+        <path d="M3 3l8 8m0-8-8 8" fill="none" stroke="currentColor" stroke-width="2"/>
+      </svg>
+    </button>
+  </header>
   <div class="cycle-data-tabs" role="tablist" aria-label="轮回信息分类"><button type="button" role="tab" data-cycle-tab="mind" aria-controls="mindRows">思维网络</button><button type="button" role="tab" data-cycle-tab="life" aria-controls="lifeRows">载体与族群</button><button type="button" role="tab" data-cycle-tab="civil" aria-controls="civilRows">文明与异界</button><button type="button" role="tab" data-cycle-tab="legacy" aria-controls="legacyRows">轮回遗产</button></div>
-  <div class="cycle-data-content" id="cycleDataContent"><div class="group-body" id="mindRows" data-cycle-view="mind"></div><div class="group-body" id="lifeRows" data-cycle-view="life" hidden></div><div class="group-body" id="civilRows" data-cycle-view="civil" hidden></div><div class="group-body" id="legacyRows" data-cycle-view="legacy" hidden></div></div>
+  <div class="cycle-data-content" id="cycleDataContent">
+    <div class="group-body" data-cycle-view="mind"><div id="mindRows"></div><div id="mindCompleted"></div></div>
+    <div class="group-body" data-cycle-view="life" hidden><div id="lifeRows"></div><div id="lifeCompleted"></div></div>
+    <div class="group-body" data-cycle-view="civil" hidden><div id="civilRows"></div><div id="civilCompleted"></div></div>
+    <div class="group-body" data-cycle-view="legacy" hidden><div id="legacyRows"></div><div id="legacyCompleted"></div></div>
+  </div>
 </dialog>
 <section class="encyclopedia" id="offlineReport" hidden aria-label="离线成长报告"><div class="encyclopedia-backdrop"></div><div class="encyclopedia-dialog" role="dialog" aria-modal="true" aria-labelledby="offlineTitle"><header><div><span class="encyclopedia-kicker">轮回记录</span><h2 id="offlineTitle">欢迎回来</h2></div><p id="offlineTime"></p></header><article class="encyclopedia-article" id="offlineBody"></article><button type="button" class="tool-btn" id="acceptOffline">继续</button></div></section>
 <section class="encyclopedia" id="encyclopedia" hidden aria-label="知识百科"><div class="encyclopedia-backdrop" data-close-encyclopedia></div><div class="encyclopedia-dialog" role="dialog" aria-modal="true" aria-labelledby="encyclopediaTitle"><header><div><span class="encyclopedia-kicker">FZZL · 记录与机制</span><h2 id="encyclopediaTitle">知识百科</h2></div><button type="button" class="encyclopedia-close" data-close-encyclopedia aria-label="关闭百科">×</button></header><label class="encyclopedia-search"><span>检索词条</span><input id="encyclopediaSearch" type="search" placeholder="搜索升级、资源或概念"></label><div class="encyclopedia-layout"><nav id="encyclopediaEntries" aria-label="百科词条"></nav><article class="encyclopedia-article" id="encyclopediaArticle" aria-live="polite"><h3>选择一条词条</h3><p>这里会显示升级机制、资源用途与轮回设定的详细说明。</p></article></div></div></section>
@@ -2068,6 +2099,13 @@ button {
     // 无法读取设置时保留默认高亮。
   }
   const panelEncyclopedia = new Map();
+  const raceStageChoiceNames = {growth: '数值深化', efficiency: '成长效率提升', expansion: '成长分支拓展'};
+  const mindStorageMax = 20;
+  const mindCapacityUpgrades = [
+    {kind: 'node', name: '思绪凝聚', resource: '知识节点', max: 20, increase: 5},
+    {kind: 'link', name: '思脉贯通', resource: '思绪链接', max: 15, increase: 5},
+    {kind: 'network', name: '思网联结', resource: '思维网络', max: 10, increase: 1}
+  ];
   const fresh = () => ({
     guideHints: true,
     dismissedGuide: '',
@@ -2112,6 +2150,7 @@ button {
     raceStats: {},
     raceGrowthRate: 10,
     raceStage: 0,
+    raceStageChoices: {},
     raceExpansion: 0,
     dimensionUnlocks: 0,
     stageUnlocks: {ideology: false, transcendence: false, branch: false, tribe: false, civilization: false},
@@ -2772,7 +2811,8 @@ button {
               stat ? `每次升级使基础数值 +1；当前总值 ${raceStatLabel(s.raceStats[id] || 0)}。` :
                      '方向升级不再通用地提高数值成长幅度，而是产生专属机制效果。',
               `机制效果：${raceEffectDescription(def)}`,
-              `当前等级：${current} / ${upgradeCap(id)}。达到当前上限后，可在“发展探索”中购买下一档上限。`
+              `当前等级：${current} / ${upgradeCap(id)}。${isUpgradeMaxed(id) ? '已达到最终上限。' :
+                '达到当前上限后，可购买下一档上限。'}`
             ]
       }
     }
@@ -2929,6 +2969,7 @@ button {
     });
     // 已呈现过的卡片详情可从卡片入口继续查阅。
     entries.push(...panelEncyclopedia.values());
+    for (const group of completedCycleUpgrades()) entries.push(...group.entries);
     let hint;
     if (s.mode === 'void' || ['empty-button', 'glyph'].includes(s.mode))
       hint = '继续回应眼前的变化，尝试积累扰动。';
@@ -3120,17 +3161,29 @@ button {
     else
       $('encyclopediaArticle').innerHTML = '<h3>没有找到词条</h3><p>试试更短的关键词。</p>'
   }
-  function openEncyclopedia(id = '') {
+  let cycleEncyclopediaTrigger = null;
+  function openEncyclopedia(id = '', cycleTrigger = null) {
     const panel = $('encyclopedia');
+    if (cycleTrigger) {
+      cycleEncyclopediaTrigger = {button: cycleTrigger, scrollTop: $('cycleDataContent').scrollTop};
+      $('cycleDialog').close();
+    }
     panel.hidden = false;
     document.body.style.overflow = 'hidden';
     $('encyclopediaSearch').value = '';
     renderEncyclopedia(id);
+    if (cycleTrigger) $('encyclopediaSearch').focus();
     if (!id && $('encyclopediaEntries').firstElementChild) $('encyclopediaEntries').firstElementChild.click()
   }
   function closeEncyclopedia() {
     $('encyclopedia').hidden = true;
-    document.body.style.overflow = ''
+    document.body.style.overflow = '';
+    if (cycleEncyclopediaTrigger) {
+      $('cycleDialog').showModal();
+      cycleEncyclopediaTrigger.button.focus({preventScroll: true});
+      $('cycleDataContent').scrollTop = cycleEncyclopediaTrigger.scrollTop;
+      cycleEncyclopediaTrigger = null;
+    }
   }
   function survivalContributions() {
     if (!s.species || !s.worldview) return [];
@@ -3544,7 +3597,7 @@ button {
         `循迹辨险：你已辨出较稳定的绕行路线，建议将「${trialDirectionNames[trialWorldFocus[s.worldview]]}」定为方案方向。` : '';
     clue.textContent = [firstTrialClues[s.worldview], ...crisisInfo().clues.slice(0, [0, 1, 2, 2, 3][intel]), knownDirection].filter(Boolean).join(' ');
     list.append(clue);
-    if ((s.society?.knowledge || 0) > 0 || s.stageUnlocks.tribe || t.observationPaid) {
+    if (!t.observationPaid && intel < 3 && ((s.society?.knowledge || 0) > 0 || s.stageUnlocks.tribe)) {
       const status = t.observationPaid ? `已消耗 ${t.observationPaid} 知识；本场情报提高 1 档，最多到「了解」。` :
           intel >= 3 ? '普通情报已达上限。' :
           `情报 ${trialIntelNames[intel]} → ${trialIntelNames[intel + 1]}。 ${trialShortfall(deepObservationCost)}`;
@@ -3598,8 +3651,9 @@ button {
       card.append(title, progress, steps);
       list.append(card)
     });
-    upgradeHeading(list, '灾前准备 · 可选');
-    for (const action of crisisActions()) {
+    const availablePrep = crisisActions().filter(action => !s.crisisPrep.includes(action.id));
+    if (availablePrep.length) upgradeHeading(list, '灾前准备 · 可选');
+    for (const action of availablePrep) {
       const paid = s.crisisPrepPaid?.[action.id], done = s.crisisPrep.includes(action.id);
       const status = done ? (paid && typeof paid === 'object' ?
           `已投入 ${trialCostText(paid)}（计费等级 ${paid.level}）。 ${paid.intelGain ? '购买时情报提高 1 档。' : ''}` :
@@ -4524,6 +4578,15 @@ button {
     s.storyEvent = {stage: 0, entries: [], bonus: 0, pendingKnowledge: 0, pendingMembers: 0};
   s.storyDialogOpen = false;
   if (!s.specialDone) s.specialDone = [];
+  if (!s.raceStageChoices) {
+    s.raceStageChoices = {};
+    for (const record of s.specialDone) {
+      if (record.cycle !== s.cycle) continue;
+      const match = /^载体阶段 (\d+) · (.+)$/.exec(record.label);
+      const choice = match && Object.keys(raceStageChoiceNames).find(id => raceStageChoiceNames[id] === match[2]);
+      if (choice) s.raceStageChoices[match[1]] = choice;
+    }
+  }
   if (!Array.isArray(s.cycleHistory)) s.cycleHistory = [];
   if (!Number.isInteger(s.inheritedResources)) s.inheritedResources = 0;
   if (!Number.isInteger(s.inheritedKnowledge)) s.inheritedKnowledge = 0;
@@ -4985,6 +5048,9 @@ button {
   function nextUpgradeCap(id) {
     return upgradeMilestones.find(x => x > upgradeCap(id)) || null
   }
+  function isUpgradeMaxed(id) {
+    return upgradeLevel(id) >= upgradeCap(id) && nextUpgradeCap(id) === null;
+  }
   function upgradeCapCost(id) {
     const next = nextUpgradeCap(id);
     return next === null ? Infinity : next
@@ -5070,12 +5136,13 @@ button {
     else
       return;
     s.raceStage++;
-    const labels = {growth: '数值深化', efficiency: '成长效率提升', expansion: '成长分支拓展'};
-    markSpecial(`载体阶段 ${stage} · ${labels[choice]}`);
-    logEvent(`载体进入第 ${stage} 阶段，选择${labels[choice]}。`);
+    s.raceStageChoices[stage] = choice;
+    const label = raceStageChoiceNames[choice];
+    markSpecial(`载体阶段 ${stage} · ${label}`);
+    logEvent(`载体进入第 ${stage} 阶段，选择${label}。`);
     render();
     save();
-    toast(`载体进入第 ${stage} 阶段：${labels[choice]}。`)
+    toast(`载体进入第 ${stage} 阶段：${label}。`)
   }
   function upgradeCardCopy(id, legacy = '') {
     const basic = {
@@ -5373,7 +5440,7 @@ button {
     const intro = document.createElement('p');
     intro.className = 'upgrade-notice';
     intro.textContent = s.mode === 'summary' ?
-        '回响已结算。完成中的多级升级会留在待完成区，达到上限后才移入已完成。' :
+        '回响已结算。可继续升级或解锁的遗产会显示在这里。' :
         '达到条件后出现的载体、分支与阶段升级都集中在这里。';
     list.append(intro);
     const pending = [];
@@ -5555,27 +5622,6 @@ button {
       };
       list.append(card)
     });
-    const completed =
-        s.mode === 'summary' ? stageChoices().filter(x => x.owned).map(x => ({label: x.name})) : [];
-    if (s.mode !== 'summary') return;
-    const doneTitle = document.createElement('h3');
-    doneTitle.className = 'completed-title';
-    doneTitle.textContent = `已完成 · ${completed.length}`;
-    list.append(doneTitle);
-    if (!completed.length) {
-      const empty = document.createElement('div');
-      empty.className = 'special-empty';
-      empty.textContent =
-          s.mode === 'summary' ? '已完成的回响遗产会收录在这里。' : '完成的特殊升级与阶段进阶会收录在这里。';
-      list.append(empty)
-    } else
-      [...completed].reverse().forEach(item => {
-        const done = document.createElement('div');
-        done.className = 'completed-card';
-        done.innerHTML = `<strong>✓ ${item.cycle ? `第 ${String(item.cycle).padStart(2, '0')} 轮 · ` : ''}${
-            item.label}</strong>`;
-        list.append(done)
-      });
   }
   // 升级面板入口。只构建玩家当前打开的分类。
   function openUpgradeTab(tab) {
@@ -5634,7 +5680,7 @@ button {
       const cards = document.createElement('div');
       cards.className = 'upgrade-list';
       cards.innerHTML =
-          rows.map(({id, name, desc}) => {
+          rows.filter(({id}) => !isUpgradeMaxed(id)).map(({id, name, desc}) => {
                 const currency = race ? currentRaceCurrency() : null;
                 const cost = race ? raceUpgradeCost(id) : upgradeCost(id);
                 const balance = race ? (s.raceResources[currency] || 0) : s.thoughts;
@@ -5657,7 +5703,7 @@ button {
     };
     if (s.upgradeTab === 'legacy' || s.upgradeTab === 'explore') {
       const route = s.mode === 'world' && !s.crisisResult ? currentFirstCarrierRoute() : null;
-      if (route) {
+      if (route && !firstTrialPreparation().trained) {
         upgradeHeading(list, '首轮专属准备');
         const done = firstTrialPreparation().trained;
         uiCard(list, `first-carrier-${s.species}`, route.name, route.intro,
@@ -5669,10 +5715,8 @@ button {
         'species', 'story-event', 'life-sprout', 'race-stage', 'branch'
       ].includes(item.type));
       if (s.upgradeTab === 'explore' && s.species) {
-        const ability = worldEvolutionDefs[s.worldview];
-        if (ability && raceEvolutionUnlocked(ability.id)) uiCard(list, 'world-ability', ability.name, ability.desc, '已掌握', '已解锁', false, () => {}, ['选择载体后自动解锁。']);
-        const directions =
-            speciesUpgradeDefs().filter(x => x.kind === 'path' && (s.raceUpgrades[x.id] || 0) > 0);
+        const directions = speciesUpgradeDefs().filter(x => x.kind === 'path' &&
+            upgradeLevel(x.id) > 0 && !isUpgradeMaxed(x.id));
         if (directions.length) {
           addCards(directions.map(x => ({id: x.id, name: x.name, desc: x.description})), true)
         }
@@ -5717,6 +5761,7 @@ button {
         list.append(warehouse);
       const defs = speciesUpgradeDefs();
       const renderRaceGroup = (title, rows) => {
+        rows = rows.filter(u => !isUpgradeMaxed(u.id));
         if (!rows.length) return;
         const group = document.createElement('section');
         group.className = 'upgrade-category';
@@ -5739,13 +5784,15 @@ button {
               s.species === 'animal' ? '基础提升 · 躯体变化' :
                                        '基础提升 · 自身成长',
           defs.filter(u => u.kind === 'stat'));
-      const evolutionTitle = document.createElement('h3');
-      evolutionTitle.className = 'completed-title';
-      evolutionTitle.textContent = '进阶拓展 · 载体能力';
-      list.append(evolutionTitle);
       const evolutionDefs = raceEvolutionDefs[s.species], currency = worlds[s.worldview].currency;
+      let evolutionHeadingShown = false;
       evolutionDefs.forEach((v, i) => {
         if (i > 0 && !raceEvolutionUnlocked(evolutionDefs[i - 1].id) && !raceEvolutionUnlocked(v.id)) return;
+        if (raceEvolutionUnlocked(v.id)) return;
+        if (!evolutionHeadingShown) {
+          upgradeHeading(list, '进阶拓展 · 载体能力');
+          evolutionHeadingShown = true;
+        }
         const done = raceEvolutionUnlocked(v.id),
               prereq = i === 0 || raceEvolutionUnlocked(evolutionDefs[i - 1].id),
               card = document.createElement('article');
@@ -5797,6 +5844,7 @@ button {
                 ''}>转化</button>`;
         card.querySelector('button').onclick = () => convertRaceResource(to);
         list.append(card);
+        if (s.crisisResult || s.crisisPrep.includes('study')) continue;
         const use = document.createElement('article');
         use.className = 'upgrade-card';
         use.innerHTML = `<div><strong>运用${
@@ -5838,6 +5886,134 @@ button {
     }
   }
   let cycleDataView = 'mind';
+  function completedCycleUpgrades() {
+    const groups = [
+      {panel: 'mindCompleted', title: '思维', entries: []},
+      {panel: 'lifeCompleted', title: '载体', entries: []},
+      {panel: 'lifeCompleted', title: '发展探索', entries: []},
+      {panel: 'lifeCompleted', title: '灾变应对', entries: []},
+      {panel: 'civilCompleted', title: '文明与异界', entries: []},
+      {panel: 'legacyCompleted', title: '轮回遗产', entries: []}
+    ];
+    const [mind, life, explore, trial, civil, legacy] = groups;
+    const add = (group, entry, status = '已解锁') =>
+      group.entries.push({category: group.title, details: [], ...entry, status});
+    const addMaxed = (group, entry, level) => add(group, entry, `已满级 · Lv.${level}`);
+
+    for (const id of ['frequency', 'growth', 'network', 'spirit-language']) {
+      if (isUpgradeMaxed(id)) addMaxed(mind, encyclopediaEntryFor(id), upgradeCap(id));
+      else if (id === 'spirit-language' && s.spiritLanguageUnlocked) add(mind, encyclopediaEntryFor(id));
+    }
+    for (const id of ['sprout', 'knowledge', 'thread', 'web']) {
+      if (!s.mindEvolutions[id]) continue;
+      const {name, summary, details, cost, nodes, links} = mindEvolutionDef(id);
+      add(mind, {id: `v16-${id}`, name, summary,
+        details: [details, `解锁花费 ${cost} 念头${nodes ? `、${nodes} 节点` : ''}${links ? `、${links} 链接` : ''}。`]});
+    }
+    if (s.storage.mind >= mindStorageMax)
+      addMaxed(mind, {id: 'v16-storage', name: '思念拓展', summary: '扩大本轮念头的承载容量。',
+        details: [`每级增加 5000 念头容量，当前念头上限为 ${thoughtCapacity()}。`]}, mindStorageMax);
+    for (const {kind, name, resource, max, increase} of mindCapacityUpgrades) {
+      if ((s.capacityLevels[kind] || 0) < max) continue;
+      addMaxed(mind, {id: `v16-cap-${kind}`, name, summary: `扩大本轮${resource}的存储上限。`,
+        details: [`每级增加 ${increase} 容量，满级共增加 ${increase * max} 容量。`]}, max);
+    }
+
+    if (s.species && s.worldview) {
+      for (const def of speciesUpgradeDefs()) {
+        const group = def.kind === 'stat' ? life : explore;
+        if (isUpgradeMaxed(def.id)) addMaxed(group, encyclopediaEntryFor(def.id), upgradeCap(def.id));
+        if (def.kind !== 'stat') continue;
+        traitThresholds.forEach((threshold, index) => {
+          if (s.traitChoices[`${def.id}:${threshold}`] !== 'value') return;
+          add(life, {id: `v16-trait-${def.id}-${threshold}`, name: `${def.name} · ${threshold} 阶段`,
+            summary: `已选择数值提升，增加 ${3 * (index + 1)} 点${def.name}。`,
+            details: [`属性达到 ${threshold} 时开放此特性，花费 ${100 * threshold} ${raceResourceName(currentRaceCurrency())}。`,
+              '特性加成计入当前总值，基础数值和升级等级分别记录。']}, '已完成');
+        });
+      }
+      raceEvolutionDefs[s.species].forEach((def, index) => {
+        if (!raceEvolutionUnlocked(def.id)) return;
+        add(life, {id: `carrier-ability-${def.id}`, name: def.name, summary: def.desc,
+          details: [index ? `在载体栏解锁「${raceEvolutionDefs[s.species][index - 1].name}」后开放。` :
+            '选择当前载体后在载体栏开放。', '本轮解锁后持续生效。']});
+      });
+      const ability = worldEvolutionDefs[s.worldview];
+      if (raceEvolutionUnlocked(ability.id))
+        add(explore, {id: `world-ability-${ability.id}`, name: ability.name, summary: ability.desc,
+          details: [`在选择载体并确定${worlds[s.worldview].name}世界观后自动解锁，本轮有效。`]});
+      add(explore, {...encyclopediaEntryFor('choose-species'), name: `选择生命载体 · ${species[s.species].name}`,
+        summary: `本轮已选择${species[s.species].name}，世界观为${worlds[s.worldview].name}。`}, '已完成');
+      if (s.worldviewBranch) add(explore, encyclopediaEntryFor(s.worldviewBranch));
+      if (s.lifeSprout) add(explore, encyclopediaEntryFor('life-sprout'));
+      if (s.storyEvent.stage >= 2)
+        add(explore, {...encyclopediaEntryFor('story-event'), name: `载体经历 · ${storyScenes[s.species].title}`}, '已完成');
+      for (const [stage, choice] of Object.entries(s.raceStageChoices)) {
+        const entry = encyclopediaEntryFor(`race-stage-${choice}`);
+        const summary = choice === 'growth' ? `本阶段使已形成的载体属性提高 ${Number(stage) * 3}%。` : entry.summary;
+        add(explore, {...entry, id: `${entry.id}-${stage}`,
+          name: `载体阶段 ${stage} · ${entry.name}`, summary}, '已完成');
+      }
+      const route = firstCarrierRoutes[s.species];
+      if (s.trialPlan.carrierPractice?.species === s.species)
+        add(explore, {id: `v16-first-carrier-${s.species}`, name: route.name, summary: route.intro,
+          details: [route.use, `已投入 ${trialCostText(s.trialPlan.carrierPractice)}。`]}, '已完成');
+
+      if (s.trialPlan.started)
+        add(trial, {id: 'v16-detect', name: `初步${detectorName()}`, summary: '免费取得征兆，开放方案与灾前准备。',
+          details: ['初步信息收集启动本场倒计时，可根据得到的征兆决定方案方向。']}, '已完成');
+      if (s.trialPlan.observationPaid)
+        add(trial, {id: 'v16-detect-deep', name: `深入${detectorName()}`, summary: '用族群知识补足本场情报。',
+          details: [`已消耗 ${s.trialPlan.observationPaid} 知识，普通情报提高一档，最多到「了解」。`]}, '已完成');
+      for (const action of crisisActions()) {
+        if (!s.crisisPrep.includes(action.id)) continue;
+        const paid = s.crisisPrepPaid?.[action.id];
+        const details = [action.formula];
+        if (paid && typeof paid === 'object') details.push(`已投入 ${trialCostText(paid)}。`);
+        add(trial, {id: `v16-prep-${action.id}`, name: action.name, summary: action.desc, details}, '已完成');
+      }
+    }
+
+    if (s.civilization)
+      add(civil, {id: 'establish-civilization', name: '建立初生文明', summary: '将族群传承组织成制度，开放研究与异界考察。',
+        details: ['第三轮起，拥有至少 3 名族群成员和 1 名教导者后，可花费 3 知识建立。']}, '已完成');
+    for (const choice of stageChoices()) {
+      if (!choice.owned) continue;
+      const {id, name, desc: summary} = choice;
+      const entry = {id, name, summary, details: ['这项轮回遗产在后续轮回持续生效。']};
+      if (choice.boost) addMaxed(legacy, entry, choice.max);
+      else add(legacy, entry);
+    }
+    return groups;
+  }
+  function renderCompletedCycleUpgrades() {
+    for (const id of ['mindCompleted', 'lifeCompleted', 'civilCompleted', 'legacyCompleted'])
+      $(id).replaceChildren();
+    for (const {panel, title, entries} of completedCycleUpgrades()) {
+      if (!entries.length) continue;
+      const section = document.createElement('section'), heading = document.createElement('h3');
+      section.className = 'cycle-completed';
+      heading.textContent = `${title} · 已完成升级`;
+      section.append(heading);
+      for (const entry of entries) {
+        const card = document.createElement('article'), header = document.createElement('div');
+        const name = document.createElement('button'), status = document.createElement('span');
+        const summary = document.createElement('p');
+        card.className = 'completed-card';
+        header.className = 'cycle-completed-header';
+        name.type = 'button';
+        name.dataset.encyclopedia = entry.id;
+        name.textContent = entry.name;
+        name.onclick = () => openEncyclopedia(entry.id, name);
+        status.textContent = entry.status;
+        summary.textContent = entry.summary;
+        header.append(name, status);
+        card.append(header, summary);
+        section.append(card);
+      }
+      $(panel).append(section);
+    }
+  }
   function updateWorldDataView() {
     if (!['resource', 'story'].includes(s.worldDataView)) s.worldDataView = 'resource';
     document.querySelectorAll('[data-sidebar-tab]').forEach(button => {
@@ -6321,6 +6497,7 @@ button {
     s.raceStats = {};
     s.raceGrowthRate = 10;
     s.raceStage = 0;
+    s.raceStageChoices = {};
     s.raceExpansion = 0;
     for (const [rid] of worlds[s.worldview].resources) s.raceResources[rid] = 0;
     if (s.inheritedResources > 0) {
@@ -6545,6 +6722,7 @@ button {
     s.raceStats = {};
     s.raceGrowthRate = 10;
     s.raceStage = 0;
+    s.raceStageChoices = {};
     s.raceExpansion = 0;
     s.choiceDialogOpen = false;
     s.upgradeTab = 'thought';
@@ -6755,9 +6933,19 @@ button {
 
   function mindEvolutionDef(id) {
     return {
-      sprout: {name: '思维萌芽', cost: 1000, nodes: 0, links: 0, ready: s.runThoughts >= 500},
+      sprout: {
+        name: '思维萌芽',
+        summary: '解锁知识节点的自动合成。',
+        details: '累计 500 念头后开放。每 30 秒尝试合成，基础成本 500 念头，每持有 5 个节点成本增加 100 念头。',
+        cost: 1000,
+        nodes: 0,
+        links: 0,
+        ready: s.runThoughts >= 500
+      },
       knowledge: {
         name: '知识汇聚',
+        summary: '扩大知识节点容量，并开放思绪链接合成。',
+        details: '累计获得 10 个节点后开放，将节点基础容量扩展至 20。',
         cost: 2000,
         nodes: 5,
         links: 0,
@@ -6765,6 +6953,8 @@ button {
       },
       thread: {
         name: '节点串联',
+        summary: '提高每条思绪链接对知识节点的增幅。',
+        details: '拥有 10 个节点且累计获得 2 条链接后开放。每条链接的增幅从 0.01% 提高至 0.1%。',
         cost: 5000,
         nodes: 0,
         links: 0,
@@ -6772,6 +6962,8 @@ button {
       },
       web: {
         name: '思绪网络',
+        summary: '解锁思维网络的手动合成。',
+        details: '解锁节点串联并拥有 10 条链接后开放，每 3 条链接可合成 1 个网络。',
         cost: 20000,
         nodes: 30,
         links: 5,
@@ -6787,12 +6979,14 @@ button {
                              1000 + 100 * l
   }
   const oldStorageRequirement = storageRequirement;
-  storageRequirement = kind => kind === 'mind' ? (s.storage.mind >= 20         ? '达到本轮上限' :
+  storageRequirement = kind => kind === 'mind' ? (s.storage.mind >= mindStorageMax ? '达到本轮上限' :
                                                       !s.mindEvolutions.sprout ? '先解锁思维萌芽' :
                                                                                  '') :
                                                  oldStorageRequirement(kind);
 
   function buyCapacity(kind) {
+    const def = mindCapacityUpgrades.find(item => item.kind === kind);
+    if (!def) return;
     const l = s.capacityLevels[kind] || 0,
           cost = Math.ceil(
               ({
@@ -6805,7 +6999,7 @@ button {
           ready = kind === 'node' ? s.mind >= 9 :
         kind === 'link'           ? s.mindEvolutions.knowledge && s.networkLinks >= 3 :
                                     s.mindEvolutions.web && s.networkCount >= 2;
-    if (!ready || l >= ({node: 20, link: 15, network: 10}[kind]) || s.thoughts < cost || s.mind < nodes ||
+    if (!ready || l >= def.max || s.thoughts < cost || s.mind < nodes ||
         s.networkLinks < links || s.mode === 'summary')
       return;
     s.thoughts -= cost;
@@ -6963,10 +7157,10 @@ button {
       return `Lv.${upgradeLevel(id)} / ${upgradeCap(id)}`;
     if (id === 'spirit-unlock') return '阶段解锁 · 0 / 1';
     if (id.startsWith('trait-')) return '阶段强化 · 0 / 1';
-    if (id === 'storage') return `Lv.${s.storage.mind || 0} / 20`;
+    if (id === 'storage') return `Lv.${s.storage.mind || 0} / ${mindStorageMax}`;
     if (id.startsWith('cap-')) {
       const kind = id.slice(4);
-      return `Lv.${s.capacityLevels[kind] || 0} / ${{node: 20, link: 15, network: 10}[kind]}`
+      return `Lv.${s.capacityLevels[kind] || 0} / ${mindCapacityUpgrades.find(item => item.kind === kind).max}`
     }
     if (['sprout', 'knowledge', 'thread', 'web'].includes(id))
       return `阶段解锁 · ${s.mindEvolutions[id] ? 1 : 0} / 1`;
@@ -7009,8 +7203,8 @@ button {
   }
 
   function renderMindUpgrades(list) {
-    if (['frequency', 'growth', 'network', 'spirit-language'].some(outputAvailable) ||
-        s.totalNodes > 0 && s.runThoughts >= 2000)
+    if (['frequency', 'growth', 'network', 'spirit-language'].some(id => outputAvailable(id) && !isUpgradeMaxed(id)) ||
+        !s.spiritLanguageUnlocked && s.totalNodes > 0 && s.runThoughts >= 2000)
       upgradeHeading(list, '基础提升 · 资源产出');
     for (const [id, name, intro] of [
              ['frequency', '思绪流动', '加快扰动与念头的生成节奏。'],
@@ -7029,7 +7223,7 @@ button {
               });
         continue
       }
-      if (!outputAvailable(id)) continue;
+      if (!outputAvailable(id) || isUpgradeMaxed(id)) continue;
       const l = upgradeLevel(id);
       uiCard(
           list, id, name, intro,
@@ -7056,20 +7250,20 @@ button {
                 '产出与存储容量相互独立。'
           ])
     }
-    if (s.mindEvolutions.sprout || s.storage.mind > 0 ||
-        ['node', 'link', 'network'].some(k => (s.capacityLevels[k] || 0) > 0) || s.mind >= 9)
-      upgradeHeading(list, '基础提升 · 容量存储');
-    if (revealUpgrade('storage', !!s.mindEvolutions.sprout || s.storage.mind > 0))
+    const storageShown = s.storage.mind < mindStorageMax &&
+        revealUpgrade('storage', !!s.mindEvolutions.sprout || s.storage.mind > 0);
+    const capacityReady = {node: s.mind >= 9, link: s.mindEvolutions.knowledge && s.networkLinks >= 3,
+      network: s.mindEvolutions.web && s.networkCount >= 2};
+    const capacityOptions = mindCapacityUpgrades.filter(({kind, max}) =>
+      (s.capacityLevels[kind] || 0) < max && revealUpgrade('cap-' + kind, capacityReady[kind] || s.capacityLevels[kind] > 0));
+    if (storageShown || capacityOptions.length) upgradeHeading(list, '基础提升 · 容量存储');
+    if (storageShown)
       uiCard(
           list, 'storage', '思念拓展', '扩展念头承载空间。',
           `${thoughtCapacity()} → ${thoughtCapacity() + 5000}`, `扩容 · ${storageCost('mind')} 念头`,
           !storageRequirement('mind') && s.thoughts >= storageCost('mind'), () => buyStorage('mind'),
-          [storageRequirement('mind') || '本轮有效，上限 20 级']);
-    for (const [kind, name, ready] of [
-             ['node', '思绪凝聚', s.mind >= 9],
-             ['link', '思脉贯通', s.mindEvolutions.knowledge && s.networkLinks >= 3],
-             ['network', '思网联结', s.mindEvolutions.web && s.networkCount >= 2]]) {
-      if (!revealUpgrade('cap-' + kind, ready || (s.capacityLevels[kind] || 0) > 0)) continue;
+          [storageRequirement('mind') || `本轮有效，上限 ${mindStorageMax} 级`]);
+    for (const {kind, name, increase} of capacityOptions) {
       const l = s.capacityLevels[kind] || 0,
             cap = kind === 'node' ? nodeCapacity() :
           kind === 'link'         ? linkCapacity() :
@@ -7084,9 +7278,9 @@ button {
             nodes = kind === 'node' ? 0 : 5 + l, links = kind === 'network' ? l : 0;
       uiCard(
           list, 'cap-' + kind, name, '扩大当前资源的存储上限。',
-          `${cap} → ${cap + (kind === 'network' ? 1 : 5)}`,
+          `${cap} → ${cap + increase}`,
           `扩容 · ${cost} 念头、${nodes} 节点、${links} 链接`,
-          ready && l < ({node: 20, link: 15, network: 10}[kind]) && s.thoughts >= cost && s.mind >= nodes &&
+          capacityReady[kind] && s.thoughts >= cost && s.mind >= nodes &&
               s.networkLinks >= links,
           () => buyCapacity(kind), [`当前等级 ${l}；费用公式遵循 v0.16 文档；材料不足不会扣费。`])
     }
@@ -7096,14 +7290,10 @@ button {
       const d = mindEvolutionDef(id);
       if (s.mindEvolutions[id] || !revealUpgrade(id, d.ready)) continue;
       uiCard(
-          list, id, d.name, '解锁下一段思维转化能力。',
+          list, id, d.name, d.summary,
           `消耗 ${d.cost} 念头、${d.nodes} 节点、${d.links} 链接`, '解锁',
           d.ready && s.thoughts >= d.cost && s.mind >= d.nodes && s.networkLinks >= d.links,
-          () => unlockMindEvolution(id),
-          [id === 'sprout' ? '累计 500 念头；每 30 秒合成节点，基础成本 500，每持有 5 节点成本 +100。' :
-               id === 'knowledge' ? '累计 10 节点；节点容量扩展至 20。' :
-               id === 'thread'    ? '拥有 10 节点且累计 2 链接；提高链接对节点的增幅。' :
-                                    '拥有 10 链接且节点串联已解锁；开放网络合成。'])
+          () => unlockMindEvolution(id), [d.details])
     }
     for (const [id, name, ready] of [
              [
@@ -7305,6 +7495,7 @@ button {
   });
   $('cycle').addEventListener('click', () => {
     $('cycleDialogTitle').textContent = $('cycle').textContent;
+    renderCompletedCycleUpgrades();
     updateWorldDataView();
     $('cycleDialog').showModal();
   });
