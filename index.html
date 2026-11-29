@@ -129,6 +129,9 @@ button {
   letter-spacing:.17em;
   text-transform:uppercase
 }
+.world-brand {
+  transform:translate(-3px,-5px)
+}
 .cycle {
   border:1px solid var(--edge-subtle, #1b252b);
   border-radius:99px;
@@ -802,8 +805,10 @@ button {
   background:var(--surface-upgrades, rgba(7,11,14,.55));
   box-shadow:none;
   backdrop-filter:blur(10px);
+  display:flex;
+  flex-direction:column;
   max-height:190px;
-  overflow:auto
+  overflow:hidden
 }
 .left-progress {
   display:contents;
@@ -822,9 +827,21 @@ button {
 }
 .upgrade-head {
   display:flex;
+  flex:none;
   align-items:center;
   gap:16px;
   margin-bottom:6px
+}
+.upgrade-content {
+  min-height:0;
+  overflow-y:auto;
+  overscroll-behavior:contain;
+  scrollbar-color:var(--edge-active, #38554c) transparent;
+  scrollbar-width:thin
+}
+.upgrade-content:focus-visible {
+  outline:2px solid var(--focus-ring, #a8d9cf);
+  outline-offset:-2px
 }
 .upgrade-head strong {
   font-size:10px;
@@ -1255,6 +1272,12 @@ button {
   color:var(--ink-muted, #586761);
   font-size:8px;
   letter-spacing:.08em
+}
+.story-log-archive > summary {
+  padding:7px 0;
+  color:var(--ink-secondary, #9aa9a3);
+  font-size:11px;
+  cursor:pointer
 }
 .trial-options {
   display:grid;
@@ -2010,7 +2033,7 @@ button {
 <body>
 <div class="app">
   <main class="world" id="world" aria-label="意识世界">
-    <div class="topline"><span>FZZL · 空无</span><button type="button" class="cycle" id="cycle" aria-haspopup="dialog">轮回 01</button></div>
+    <div class="topline"><span class="world-brand">FZZL · 空无</span><button type="button" class="cycle" id="cycle" aria-haspopup="dialog">轮回 01</button></div>
     <div class="cycle-notice" id="cycleNotice" hidden></div>
     <section class="goal-hud" id="goalHud" hidden aria-label="当前进展">
       <div class="goal-kicker">当前进展</div>
@@ -2028,11 +2051,13 @@ button {
     <div class="choices" id="choices" hidden></div>
     <div class="left-progress">
       <section class="group worldview-data" id="worldviewData" hidden><div class="worldview-data-head">✦ 本轮世界观：<span class="worldview-name" id="worldviewTitle"></span></div><div class="worldview-data-body" id="worldviewRows"></div></section>
-    <section class="upgrade-panel" id="upgradePanel" hidden aria-label="升级界面">
-      <div class="upgrade-head"><strong id="upgradeTitle" hidden>成长升级</strong><nav id="upgradeTabs" aria-label="升级分类"></nav></div>
-      <div class="upgrade-list" id="upgradeList"></div>
-      <div class="upgrade-footer" id="upgradeFooter"></div>
-    </section>
+      <section class="upgrade-panel" id="upgradePanel" hidden aria-label="升级界面">
+        <div class="upgrade-head"><strong id="upgradeTitle" hidden>成长升级</strong><nav id="upgradeTabs" aria-label="升级分类"></nav></div>
+        <div class="upgrade-content" id="upgradeContent" tabindex="0" aria-label="当前升级分类内容，可滚动">
+          <div class="upgrade-list" id="upgradeList"></div>
+          <div class="upgrade-footer" id="upgradeFooter"></div>
+        </div>
+      </section>
     </div>
   </main>
   <aside class="aside">
@@ -2092,6 +2117,7 @@ button {
 (() => {
   const KEY = 'fzzl_prototype_v03';
   const FULL_HIGHLIGHT_KEY = 'fzzl_highlight_full_resources';
+  const MEMORY_LOG_LIMIT = 300;
   let highlightFullResources = true;
   try {
     highlightFullResources = localStorage.getItem(FULL_HIGHLIGHT_KEY) !== 'false';
@@ -2159,6 +2185,7 @@ button {
     choiceDialogOpen: false,
     upgradeTab: 'thought',
     log: [],
+    memoryLogVersion: 1,
     trialResult: null,
     trialPlan: {started: false, deadline: 0, direction: null, plans: [], keep: 'resources'},
     lifeMoments: [],
@@ -2543,10 +2570,13 @@ button {
       if (s.thoughts < c) return;
       s.thoughts -= c
     } else {
-      if (!id || s.raceResources[id] < c) return;
+      if (!id || (s.raceResources[id] || 0) < c) return;
       s.raceResources[id] -= c
     }
     s.storage[kind]++;
+    const name = kind === 'mind' ? '思念拓展' : '载体仓库 · 承载强化';
+    const capacity = kind === 'mind' ? thoughtCapacity() : raceCapacity(id);
+    logEvent(`${name}提升至 Lv.${s.storage[kind]}，${kind === 'mind' ? '念头' : raceResourceName(id)}容量增至 ${capacity}。`);
     render();
     save()
   }
@@ -2556,7 +2586,7 @@ button {
     if (level >= 5 || s.echo < cost) return;
     s.echo -= cost;
     s.legacyStorage[kind]++;
-    logEvent(`轮回遗产：${kind === 'mind' ? '思维' : '载体'}仓库扩容。`);
+    logEvent(`轮回遗产 · ${kind === 'mind' ? '思维' : '载体'}仓库提升至 Lv.${s.legacyStorage[kind]}。`);
     render();
     save()
   }
@@ -2574,7 +2604,7 @@ button {
       if (!s.mindEvolutions.web || s.networkLinks < 3 || s.networkCount >= networkCapacity()) return;
       s.networkLinks -= 3;
       s.networkCount++;
-      s.network = true
+      updateMindChain()
     } else if (kind === 'ideology') {
       if (!s.stageUnlocks.ideology || s.networkCount < 100 || s.ideology >= s.ideologyCap) return;
       s.networkCount -= 100;
@@ -3386,7 +3416,7 @@ button {
     if (s.cycle === 1) s.trialPlan.firstRouteRules = true;
     s.trialPlan.started = true;
     s.trialPlan.deadline = Date.now() + trialMinutes() * 60000;
-    logEvent(`${detectorName()}开始，免费获得初步征兆。剩余 ${trialMinutes()} 分钟。`);
+    logEvent(`灾难准备 · 开始${detectorName()}，免费获得初步征兆。准备时间 ${trialMinutes()} 分钟。`);
     render();
     save();
     return true;
@@ -3404,8 +3434,9 @@ button {
     return true;
   }
   function chooseTrialDirection(id) {
-    if (trialPreparationOpen() && Object.hasOwn(trialDirections, id)) {
+    if (trialPreparationOpen() && Object.hasOwn(trialDirections, id) && s.trialPlan.direction !== id) {
       s.trialPlan.direction = id;
+      logEvent(`选择灾难方案方向：${trialDirectionNames[id]}。`);
       render();
       save()
     }
@@ -3513,8 +3544,10 @@ button {
     return s.trialPlan.plans.reduce((n, plan) => n + appliedPlanStrength(plan), 0);
   }
   function selectTrialKeep(id) {
-    if (!s.trialPlan.started || trialExpired() || !['resources', 'knowledge', 'tribe'].includes(id)) return;
+    if (!s.trialPlan.started || trialExpired() || !['resources', 'knowledge', 'tribe'].includes(id) ||
+        s.trialPlan.keep === id) return;
     s.trialPlan.keep = id;
+    logEvent(`调整灾变后的保全优先项：${trialOptions().find(option => option.id === id).name}。`);
     render();
     save()
   }
@@ -3968,6 +4001,7 @@ button {
           mind, ready, known, choice: option.name
     }
   }
+  const crisisOutcomeNames = ['未能存活', '勉强存活', '成功抵御', '抵御并解析'];
   function recordCrisis(result) {
     const key = crisisKey(), old = crisisClues(),
           add = (result.level === 3 ? 2 : 1) + (result.level >= 2 && raceEvolutionUnlocked('memory') ? 1 : 0),
@@ -3977,7 +4011,7 @@ button {
     result.cluesAfter = next;
     result.crisisName = crisisInfo().name;
     result.newClues = crisisInfo().clues.slice(old, next);
-    logEvent(`${result.crisisName}：${['未能存活', '勉强存活', '成功抵御', '抵御并解析'][result.level]}；${
+    logEvent(`灾难结束 · ${result.crisisName}：${crisisOutcomeNames[result.level]}。${
         result.newClues.length ? '发现：' + result.newClues.join(' ') : '没有发现新的线索。'}`)
   }
   const storyScenes = {
@@ -4444,6 +4478,7 @@ button {
       s.stageUnlocks[id] = true;
     const updated = stageChoices().find(x => x.id === id);
     if (updated.owned || updated.level >= updated.max) markSpecial(option.name);
+    logEvent(`回响恒铸 · ${option.name}${Number.isInteger(updated.level) ? `提升至 Lv.${updated.level}` : '已解锁'}。`);
     render();
     save();
     toast(`${option.name}已提升。`)
@@ -4616,7 +4651,7 @@ button {
   }
   function logEvent(text) {
     s.log.unshift({cycle: s.cycle, text});
-    if (s.log.length > 60) s.log.length = 60
+    if (s.log.length > MEMORY_LOG_LIMIT) s.log.length = MEMORY_LOG_LIMIT;
   }
   function renderGoalHud() {
     const hud = $('goalHud');
@@ -4728,12 +4763,85 @@ button {
     }
 
   }
+  let renderedMemoryState, renderedMemoryEntry;
+  function restoreSavedMemoryProgress() {
+    if (s.memoryLogVersion === 1) return;
+    // 旧存档只保留部分操作记录。根据已保存的数值补充进度快照，不推测发生顺序。
+    const atLevel = ([name, level]) => level > 0 ? `${name} Lv.${level}` : '';
+    const add = (section, entries) => {
+      const details = entries.filter(Boolean);
+      if (details.length) s.log.push({cycle: s.cycle, text: `旧存档进度 · ${section}：${details.join('、')}。`});
+    };
+    add('思维', [
+      ...['frequency', 'growth', 'network', 'spirit-language'].map(id =>
+        atLevel([encyclopediaEntryFor(id).name, upgradeLevel(id)])),
+      atLevel(['思念拓展', s.storage.mind]),
+      ...mindCapacityUpgrades.map(def => atLevel([def.name, s.capacityLevels[def.kind]])),
+      ...Object.keys(s.mindEvolutions).filter(id => s.mindEvolutions[id]).map(id => mindEvolutionDef(id)?.name),
+      s.spiritLanguageUnlocked && !s.spiritLanguageLv && '灵与身已解锁'
+    ]);
+    if (s.species && s.worldview) {
+      const defs = speciesUpgradeDefs();
+      const abilities = [...raceEvolutionDefs[s.species], worldEvolutionDefs[s.worldview]];
+      add('载体与发展探索', [
+        `载体为${species[s.species].name}，世界观为${worlds[s.worldview].name}`,
+        atLevel(['载体仓库 · 承载强化', s.storage.race]),
+        ...defs.map(def => atLevel([def.name, upgradeLevel(def.id)])),
+        ...abilities.filter(def => raceEvolutionUnlocked(def.id)).map(def => `已解锁${def.name}`),
+        s.worldviewBranch && `专精为${encyclopediaEntryFor(s.worldviewBranch).name}`,
+        s.lifeSprout && '生命的萌芽已解锁'
+      ]);
+      add('阶段选择', [
+        ...defs.flatMap(def => traitThresholds.filter(t => s.traitChoices[`${def.id}:${t}`] === 'value')
+          .map(t => `${def.name} ${t} 阶段选择数值提升`)),
+        ...Object.entries(s.raceStageChoices).map(([stage, choice]) => `载体第 ${stage} 阶段选择${raceStageChoiceNames[choice]}`)
+      ]);
+      add('灾难', [
+        s.trialPlan.started && '已经开始准备',
+        s.crisisResult && `${s.crisisResult.crisisName}已结束，${crisisOutcomeNames[s.crisisResult.level]}`
+      ]);
+    }
+    s.memoryLogVersion = 1;
+  }
   function renderStoryLog() {
     const target = $('storyLog');
     if (!target) return;
+    // 资源刷新很频繁，只在记忆内容变化时重绘。
+    if (renderedMemoryState === s && renderedMemoryEntry === s.log[0]) return;
+    renderedMemoryState = s;
+    renderedMemoryEntry = s.log[0];
+    const archiveOpen = target.querySelector('[data-memory-archive]')?.open === true;
     const openRecaps = new Set([...target.querySelectorAll('[data-cycle-recap][open]')].map(item => item.dataset.cycleRecap));
     target.innerHTML = '';
-    for (const [key, count] of Object.entries(s.crisisIntel || {})) {
+    if (!s.log.length) {
+      const empty = document.createElement('div');
+      empty.className = 'special-empty';
+      empty.textContent = '重要事件会记录在这里。';
+      target.append(empty);
+    }
+    for (const entry of s.log) {
+      const row = document.createElement('div');
+      row.className = 'story-log-entry';
+      const label = document.createElement('small');
+      label.textContent = `第 ${String(entry.cycle).padStart(2, '0')} 轮回`;
+      const body = document.createElement('span');
+      body.textContent = entry.text;
+      row.append(label, body);
+      target.append(row)
+    }
+
+    const intel = Object.entries(s.crisisIntel || {}), history = s.cycleHistory || [];
+    if (!intel.length && !history.length) return;
+    const archive = document.createElement('details'), heading = document.createElement('summary');
+    const archiveRows = document.createElement('div');
+    archive.className = 'story-log-archive';
+    archive.dataset.memoryArchive = '';
+    archive.open = archiveOpen;
+    heading.textContent = '查看轮回档案';
+    archiveRows.className = 'story-log';
+    archive.append(heading, archiveRows);
+    target.append(archive);
+    for (const [key, count] of intel) {
       const [world, branch] = key.split(':'), base = crises[world];
       if (!base) continue;
       const crisis = {
@@ -4752,9 +4860,9 @@ button {
       entry.className = 'story-log-entry';
       entry.textContent =
           `灾难档案 · ${crisis.name}（${key.split(':')[1]}）：${crisis.clues.slice(0, count).join(' ')}`;
-      target.append(entry)
+      archiveRows.append(entry)
     }
-    for (const h of [...(s.cycleHistory || [])].reverse()) {
+    for (const h of [...history].reverse()) {
       const card = document.createElement('div');
       card.className = 'story-log-entry';
       if (h.recap) {
@@ -4787,7 +4895,7 @@ button {
           details.append(line)
         }
         card.append(title, recap, details);
-        target.append(card);
+        archiveRows.append(card);
         continue
       }
       card.textContent = `第 ${h.cycle} 轮：选择${h.species}（${h.world}） → 培养${h.focus}至 ${
@@ -4818,25 +4926,8 @@ button {
                              ''}${h.crisis.newClues.join(' ')} 建议：${h.crisis.advice} → ` :
                      ''}${h.choice}，${h.cleared ? '保全记忆' : '留下残片'}${
           h.keepLabel ? `，留下 ${h.kept} ${h.keepLabel}` : ''} → 获得 ${h.reward} 回响。`;
-      target.append(card)
+      archiveRows.append(card)
     }
-    if (!s.log.length && !s.cycleHistory.length) {
-      const empty = document.createElement('div');
-      empty.className = 'special-empty';
-      empty.textContent = '重要事件会记录在这里。';
-      target.append(empty);
-      return
-    }
-    s.log.slice(0, 12).forEach(entry => {
-      const row = document.createElement('div');
-      row.className = 'story-log-entry';
-      const label = document.createElement('small');
-      label.textContent = `第 ${String(entry.cycle).padStart(2, '0')} 轮回`;
-      const body = document.createElement('span');
-      body.textContent = entry.text;
-      row.append(label, body);
-      target.append(row)
-    })
   }
   function renderTrialDialog(ch) {
     const options = trialOptions(), currency = worlds[s.worldview].currency, known = crisisClues();
@@ -5000,6 +5091,7 @@ button {
     s.networkLinks -= d.links;
     s.mindEvolutions[id] = true;
     markSpecial(d.name);
+    logEvent(`解锁${d.name}。${d.summary}`);
     render();
     save()
   }
@@ -5092,9 +5184,9 @@ button {
       s.raceResources[currency] -= cost;
       s.raceUpgrades[kind] = (s.raceUpgrades[kind] || 0) + 1;
       if (raceDef.kind === 'stat') s.raceStats[kind] = (s.raceStats[kind] || 0) + 1;
-      recordGrowthMoment(raceDef);
       const effect = raceEffectDescription(raceDef);
       logEvent(`${raceDef.name}提升至 Lv.${s.raceUpgrades[kind]}；${effect}`);
+      recordGrowthMoment(raceDef);
       toast(`${raceDef.name}提升：${effect}`);
       render();
       save();
@@ -5110,10 +5202,10 @@ button {
       logEvent(`思绪流动提升至 Lv.${s.rateLv}。`)
     } else if (kind === 'growth') {
       s.amountLv++;
-      logEvent(`成长量提升至 Lv.${s.amountLv}。`)
+      logEvent(`思想萌发提升至 Lv.${s.amountLv}。`)
     } else if (kind === 'network') {
       s.networkLv++;
-      logEvent(`思维灵感至 Lv.${s.networkLv}。`)
+      logEvent(`灵感提升至 Lv.${s.networkLv}。`)
     } else if (kind === 'spirit-language') {
       s.spiritLanguageLv++;
       logEvent(`灵与身提升至 Lv.${s.spiritLanguageLv}；每级载体资源效率 +0.5%，基础获取量 +5。`)
@@ -5628,7 +5720,7 @@ button {
     s.upgradeTab = tab;
     renderUpgrades();
     $('upgradeTabs').querySelector(`[data-tab="${tab}"]`)?.focus({preventScroll: true});
-    $('upgradePanel').scrollTop = 0;
+    $('upgradeContent').scrollTop = 0;
     $('upgradePanel').scrollIntoView({block: 'nearest'});
     save();
   }
@@ -5664,11 +5756,7 @@ button {
     const tabIds = openTabs.map(c => c.id).join(' ');
     if (tabIds !== renderedUpgradeTabs) {
       tabs.innerHTML = openTabs.map(c => `<button class="upgrade-tab" data-tab="${c.id}" type="button">${c.label}</button>`).join('');
-      tabs.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => {
-        s.upgradeTab = b.dataset.tab;
-        renderUpgrades();
-        save()
-      });
+      tabs.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => openUpgradeTab(b.dataset.tab));
       renderedUpgradeTabs = tabIds
     }
     tabs.querySelectorAll('[data-tab]').forEach(b => {
@@ -6518,7 +6606,7 @@ button {
       cultivation: ['origin', 'ascension'],
       technology: ['bio', 'mechanical']
     };
-    if (!s.stageUnlocks.branch || !allowed[s.worldview]?.includes(id)) return;
+    if (!s.stageUnlocks.branch || !allowed[s.worldview]?.includes(id) || s.worldviewBranch === id) return;
     if (s.trialPlan.started && !s.crisisResult) {
       toast('考验准备开始后，本轮世界观路线暂不能更改。');
       return;
@@ -6533,6 +6621,7 @@ button {
     s.worldviewBranch = id;
     const name = worlds[s.worldview].branches[allowed[s.worldview].indexOf(id)];
     markSpecial(`世界观专精 · ${name}`);
+    logEvent(`选择世界观专精：${name}。`);
     render();
     save();
     toast(`本轮专精路线：${name}`)
@@ -6540,7 +6629,7 @@ button {
   function beginTrial() {
     if (s.mode !== 'world' || !s.species || s.crisisResult) return;
     s.mode = 'trial';
-    logEvent(`开始考虑如何应对：${trialScene()}`);
+    if (!s.trialPlan.started) logEvent(`灾难准备 · ${trialScene()}`);
     render();
     save()
   }
@@ -6548,6 +6637,7 @@ button {
     if (s.mode !== 'trial' || s.crisisResult) return;
     const option = trialOptions().find(x => x.id === choiceId), cur = worlds[s.worldview].currency;
     if (!option || (s.raceResources[cur] || 0) < option.cost) return;
+    logEvent(`灾难发生 · ${crisisInfo().name}来临。`);
     if (option.cost) s.raceResources[cur] -= option.cost;
     const result = crisisAssessment(option);
     result.lifeLine = lifeCrisisLine(result);
@@ -6651,9 +6741,7 @@ button {
         `${s.crisisResult.crisisName}：${
                 ['未能存活', '勉强存活', '成功抵御', '抵御并解析'][s.crisisResult.level]}。${ending}` :
         '这段生命走到了终点，思维留下回响。';
-    logEvent(`灾难应对：${option.name}。${
-        s.crisisResult ? ['未能存活', '勉强存活', '成功抵御', '抵御并解析'][s.crisisResult.level] :
-                         (cleared ? '保全记忆' : '留下残片')}。`);
+    logEvent(`灾难应对 · 选择${option.name}，留下 ${kept} ${keepLabel}。`);
     if (s.civilization)
       logEvent(`文明留下 ${s.society.mentors} 位教导者与 ${s.crossArchive.length} 条异界记录。`);
     s.mode = 'summary';
@@ -7006,6 +7094,7 @@ button {
     s.mind -= nodes;
     s.networkLinks -= links;
     s.capacityLevels[kind]++;
+    logEvent(`${def.name}提升至 Lv.${s.capacityLevels[kind]}，${def.resource}容量 +${def.increase}。`);
     render();
     save()
   }
@@ -7018,11 +7107,12 @@ button {
           pendingTraits().some(p => p.def.id === id))
         return;
       const c = raceUpgradeCost(id), cur = currentRaceCurrency();
-      if (s.raceResources[cur] < c) return;
+      if ((s.raceResources[cur] || 0) < c) return;
       s.raceResources[cur] -= c;
       s.raceUpgrades[id] = (s.raceUpgrades[id] || 0) + 1;
       s.raceBase[id] = (s.raceBase[id] || 0) + 1;
       s.raceStats[id] = (s.raceBase[id] || 0) + (s.raceTraitBonus[id] || 0);
+      logEvent(`${d.name}提升至 Lv.${s.raceUpgrades[id]}，基础 ${s.raceBase[id]}，总值 ${s.raceStats[id]}。`);
       recordGrowthMoment(d);
       render();
       save();
@@ -7048,6 +7138,7 @@ button {
     s.raceStats[id] = (s.raceBase[id] || 0) + s.raceTraitBonus[id];
     s.raceStage = Math.max(s.raceStage, n);
     markSpecial(p.def.name + ' · ' + t + ' · 数值提升');
+    logEvent(`阶段特性 · ${p.def.name}达到 ${t}，选择数值提升，特性加成 +${3 * n}，总值 ${s.raceStats[id]}。`);
     render();
     save()
   }
@@ -7057,7 +7148,11 @@ button {
   chooseSpecies = (id, selectedWorld) => {
     oldChooseSpecies(id, selectedWorld);
     if (s.species) {
-      s.raceEvolutions[worldEvolutionDefs[s.worldview].id] = true;
+      const ability = worldEvolutionDefs[s.worldview];
+      if (!raceEvolutionUnlocked(ability.id)) {
+        s.raceEvolutions[ability.id] = true;
+        logEvent(`世界观能力 · 自动解锁${ability.name}。`);
+      }
       render();
       save()
     }
@@ -7218,6 +7313,7 @@ button {
               '解锁 · 300 念头', s.thoughts >= 300, () => {
                 s.thoughts -= 300;
                 s.spiritLanguageUnlocked = true;
+                logEvent('投入 300 个念头，解锁灵与身。');
                 render();
                 save()
               });
@@ -7423,6 +7519,8 @@ button {
           s.raceStats[id] || 0} → ${(s.raceStats[id] || 0) + 1}`;
     return previousPreview16(id)
   };
+  restoreSavedMemoryProgress();
+  if (s.log.length > MEMORY_LOG_LIMIT) s.log.length = MEMORY_LOG_LIMIT;
   // UI_EVENTS_BEGIN
   const appearanceDialog = $('appearanceDialog');
   const appearanceForm = appearanceDialog.querySelector('form');

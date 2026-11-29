@@ -12,6 +12,7 @@ var nodes={};var document={documentElement:{},getElementById:function(id){return
 var localStorage={getItem:function(){return null},setItem:function(){}};var performance={now:function(){return 0}};
 '''
 test = '''
+const drawMemory = renderStoryLog;
 render=()=>{};toast=()=>{};save=()=>{};polishUpgradeCards=()=>{};renderStoryLog=()=>{};updateWorldDataView=()=>{};
 function check(v,m){if(!v)throw Error(m)}
 function content(e){return e.textContent+e.innerHTML+e.children.map(content).join('')}
@@ -92,7 +93,68 @@ archivedButton.onclick();
 check(!nodes.cycleDialog.open&&!nodes.encyclopedia.hidden&&content(nodes.encyclopediaArticle).includes('首次升级缩短 10%'),'archived name opens its encyclopedia article');
 closeEncyclopedia();
 check(nodes.cycleDialog.open&&nodes.encyclopedia.hidden&&nodes.cycleDataContent.scrollTop===55&&document.activeElement===archivedButton,'encyclopedia returns to archive position');
-print('upgrade visibility, nine carrier combinations and completed records with encyclopedia links OK');return;
+
+// Use the purchase and challenge handlers that the game buttons invoke.
+s = fresh();
+s.mode = 'species';
+s.runThoughts = 3000;
+s.stageUnlocks.worldChoice = s.stageUnlocks.branch = true;
+chooseSpecies('plant', 'magic');
+selectWorldBranch('chaos');
+s.thoughts = s.raceResources.mana = 1000000;
+const carrierStat = raceStatDefs()[0];
+for (let i = 0; i < 10; i++) buyUpgrade(carrierStat.id);
+const paidUpgradeCount = s.log.length;
+buyUpgrade(carrierStat.id);
+check(s.log.length === paidUpgradeCount, 'blocked purchase leaves no memory entry');
+chooseTrait(carrierStat.id, 10);
+unlockRaceEvolution('photosynthesis');
+buyStorage('race');
+unlockMindEvolution('sprout');
+buyStorage('mind');
+s.mind = 9;
+buyCapacity('node');
+s.upgradeCaps.frequency = 1000;
+for (let i = 0; i < 65; i++) buyUpgrade('frequency');
+const memoryIncludes = text => s.log.some(entry => entry.text.includes(text));
+check(memoryIncludes(`${carrierStat.name}提升至 Lv.1，`) && memoryIncludes(`${carrierStat.name}提升至 Lv.10，`), 'first and later carrier upgrades are recorded');
+check(memoryIncludes('阶段特性') && memoryIncludes('选择世界观专精') && memoryIncludes('自动解锁魔力共鸣'), 'trait, branch selection and automatic ability are recorded');
+check(memoryIncludes('载体仓库 · 承载强化提升至 Lv.1') && memoryIncludes('思念拓展提升至 Lv.1') && memoryIncludes('思绪凝聚提升至 Lv.1'), 'all types of storage purchases are recorded');
+resolveStoryEvent(storyEventOptions()[0].id);
+check(memoryIncludes(storyScenes.plant.title), 'story choice is recorded');
+startDetection();
+chooseTrialDirection('protect');
+selectTrialKeep('knowledge');
+s.trialPlan.deadline = Date.now() - 1;
+check(resolveTimedTrial() && !resolveTimedTrial(), 'expired challenge resolves exactly once');
+const phases = s.log.filter(entry => /^灾难(准备|发生|结束) ·/.test(entry.text));
+check(phases.map(entry => entry.text.slice(0, 4)).join(',') === '灾难结束,灾难发生,灾难准备', 'disaster phases are recorded once in actual order');
+check(memoryIncludes('保全优先项：保存知识'), 'explicit preservation choice is recorded');
+s.echo += 10;
+buyStageChoice('resourceFlow');
+check(memoryIncludes('回响恒铸 · 资源涌流提升至 Lv.1'), 'legacy purchase is recorded');
+drawMemory();
+const visibleMemory = content($('storyLog'));
+check(visibleMemory.includes('思绪流动提升至 Lv.65。') && visibleMemory.includes(`${carrierStat.name}提升至 Lv.1，`) && visibleMemory.includes('意识选择了植物'), 'sidebar displays the first records after more than 60 actions');
+
+delete s.memoryLogVersion;
+s.log = s.log.slice(0, 12);
+restoreSavedMemoryProgress();
+check(memoryIncludes('旧存档进度 · 载体与发展探索') && memoryIncludes(`${carrierStat.name} Lv.10`) && memoryIncludes(`${carrierStat.name} 10 阶段选择数值提升`), 'old saves surface remaining level and trait data as a snapshot');
+const migratedLength = s.log.length;
+s = JSON.parse(JSON.stringify(s));
+restoreSavedMemoryProgress();
+check(s.log.length === migratedLength, 'saved snapshot is not duplicated on reload');
+for (let i = 1; i <= 300; i++) logEvent(`操作 ${i}`);
+s.cycle++;
+logEvent('操作 301');
+drawMemory();
+const memories = $('storyLog').children.filter(row => row.className === 'story-log-entry');
+check(memories.length === 300 && s.log.length === 300, 'recent operation list and save are both capped at 300');
+check(memories[0].children[1].textContent === '操作 301' && memories.at(-1).children[1].textContent === '操作 2', 'newest operation is first and the oldest operation is evicted across cycles');
+const memoryArchive = $('storyLog').children.at(-1);
+check(memoryArchive.className === 'story-log-archive' && !memoryArchive.open && content(memoryArchive).includes('查看经历与准备'), 'recaps remain available separately from the operation list');
+print('upgrade visibility, nine carrier combinations, completed records and rolling cycle memory OK');return;
 '''
 source = source.replace("// UI_EVENTS_BEGIN", test + "// UI_EVENTS_BEGIN", 1)
 with tempfile.TemporaryDirectory() as tmp:
