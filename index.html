@@ -6941,21 +6941,37 @@ button {
     };
     $('offlineTime').textContent = (report.elapsed > OFFLINE_LIMIT ? `离开时间：${format(report.elapsed)}；` : '') +
         `本次结算：${format(report.used)}`;
+    const mindGains = [];
+    if (report.thoughts > 0) mindGains.push(`${report.thoughts} 念头`);
+    if (report.disturbances > 0) mindGains.push(`${report.disturbances} 扰动`);
+    if (report.nodes > 0) {
+      const cost = report.nodeSpent > 0 ? `（合成消耗 ${report.nodeSpent} 念头）` : '';
+      mindGains.push(`${report.nodes} 知识节点${cost}`);
+    }
+    const carrierGains = report.resources.filter(({amount}) => amount > 0);
+    const hasGains = mindGains.length > 0 || carrierGains.length > 0;
     if (report.paused) {
       addLine('当前阶段正在等待你的操作，离线期间未自动推进。');
-    } else {
+    } else if (hasGains) {
       addLine('获得：', 'offline-gains');
-      addLine(`思维：${report.thoughts} 念头、${report.disturbances} 扰动。`);
-      if (report.nodes) addLine(`思维：合成 ${report.nodes} 知识节点，消耗 ${report.nodeSpent} 念头。`);
-      if (report.resources.length)
-        addLine(`载体：${report.resources.map(x => `${x.amount} ${x.name}`).join('、')}。`);
+      if (mindGains.length) addLine(`思维：${mindGains.join('、')}。`);
+      if (carrierGains.length)
+        addLine(`载体：${carrierGains.map(({amount, name}) => `${amount} ${name}`).join('、')}。`);
+      if (report.waiting) addLine('生命载体选择已开放，等待选择期间思维资源继续累积。');
     }
-    if (report.waiting) addLine('生命载体选择已开放，等待选择期间思维资源继续累积。');
-    if (report.blockedResources?.length)
+    const full = report.fullResources || [];
+    if (full.length) {
+      const mindResources = ['念头', '扰动'];
+      if (s.mindEvolutions.sprout) mindResources.push('知识节点');
+      const mindFull = mindResources.every(name => full.includes(name));
+      const carrier = s.species && s.worldview ? raceResourceName(currentRaceCurrency()) : '';
+      const allFull = mindFull && (!carrier || full.includes(carrier));
+      const names = allFull ? (carrier ? '思维与载体资源' : '思维资源') : full.join('、');
+      addLine(`${names}达到库存上限，${allFull ? '继续挂机无法获得更多资源' : '产出受限'}。`);
+      addLine('建议：提高库存上限，进行升级。');
+    } else if (report.blockedResources?.length) {
       addLine(`离线期间${report.blockedResources.join('、')}达到库存上限，部分产出受限。`);
-    if (report.fullResources?.length)
-      addLine(`${report.fullResources.join('、')}已满，继续挂机将无法获得更多对应资源，可提高库存上限或使用资源。`);
-    if (report.capped) addLine('离线结算上限为 8 小时。');
+    }
     $('offlineReport').hidden = false
   }
   function pressMain(e) {

@@ -154,7 +154,39 @@ check(memories.length === 300 && s.log.length === 300, 'recent operation list an
 check(memories[0].children[1].textContent === '操作 301' && memories.at(-1).children[1].textContent === '操作 2', 'newest operation is first and the oldest operation is evicted across cycles');
 const memoryArchive = $('storyLog').children.at(-1);
 check(memoryArchive.className === 'story-log-archive' && !memoryArchive.open && content(memoryArchive).includes('查看经历与准备'), 'recaps remain available separately from the operation list');
-print('upgrade visibility, nine carrier combinations, completed records and rolling cycle memory OK');return;
+
+const offlineBody = $('offlineBody');
+offlineBody.replaceChildren = function() { this.children = []; };
+function offlineLines(report) {
+  showOfflineReport(report);
+  return offlineBody.children.map(line => line.textContent);
+}
+s = fresh();
+s.mode = 'world';
+s.species = 'human';
+s.worldview = 'magic';
+s.mindEvolutions.sprout = true;
+s.disturbances = 1000;
+s.thoughts = thoughtCapacity();
+s.mind = nodeCapacity();
+s.raceResources.mana = raceCapacity('mana');
+s.savedAt = 1000;
+const fullReport = settleOffline(s.savedAt + (OFFLINE_LIMIT + 1) * 1000);
+let lines = offlineLines(fullReport);
+check(fullReport.blockedResources.length === 4 && fullReport.fullResources.length === 4, 'fixture reaches both offline capacity conditions');
+check(lines.length === 2 && lines[0] === '思维与载体资源达到库存上限，继续挂机无法获得更多资源。' && lines[1] === '建议：提高库存上限，进行升级。', 'full report shows only one warning and the suggestion');
+check($('offlineTime').textContent.includes('本次结算：8 小时'), 'settlement duration stays in the header');
+
+s.raceResources.mana -= 10;
+lines = offlineLines(settleOffline(s.savedAt + 5000));
+check(lines[0] === '获得：' && lines[1] === '载体：5 魔力。' && lines.every(line => !line.startsWith('思维：')), 'carrier-only gains omit the mind group');
+check(lines.filter(line => line.includes('达到库存上限')).length === 1 && lines.some(line => line.includes('产出受限')), 'partially full resources get one warning');
+
+const smallReport = {elapsed: 5, used: 5, thoughts: 2, disturbances: 0, nodes: 0, resources: [{name: '魔力', amount: 0}]};
+check(offlineLines(smallReport).join('|') === '获得：|思维：2 念头。', 'only positive resources are listed');
+check(offlineLines({...smallReport, thoughts: 0, nodes: 1, nodeSpent: 500}).join('|') === '获得：|思维：1 知识节点（合成消耗 500 念头）。', 'node synthesis reports actual gains and their cost');
+check(offlineLines({...smallReport, blockedResources: ['念头']}).filter(line => line.includes('达到库存上限')).length === 1, 'temporary capacity restrictions still report once');
+print('upgrade visibility, carrier combinations, cycle memory and offline report OK');return;
 '''
 source = source.replace("// UI_EVENTS_BEGIN", test + "// UI_EVENTS_BEGIN", 1)
 with tempfile.TemporaryDirectory() as tmp:
